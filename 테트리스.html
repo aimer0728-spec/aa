@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>테트리스</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #1a1a2e, #16213e);
+    font-family: 'Segoe UI', 'Malgun Gothic', sans-serif;
+    color: #eee;
+  }
+  .container {
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+    padding: 20px;
+  }
+  .board-wrap {
+    background: #0f0f1a;
+    padding: 10px;
+    border-radius: 8px;
+    box-shadow: 0 0 20px rgba(100,150,255,0.3);
+  }
+  canvas {
+    display: block;
+    background: #10101c;
+  }
+  .side {
+    width: 160px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .panel {
+    background: #1e1e33;
+    border-radius: 8px;
+    padding: 12px;
+    text-align: center;
+  }
+  .panel h3 {
+    margin: 0 0 8px 0;
+    font-size: 13px;
+    color: #8ab4ff;
+    letter-spacing: 1px;
+  }
+  .panel .value {
+    font-size: 22px;
+    font-weight: bold;
+  }
+  #nextCanvas {
+    background: #10101c;
+    border-radius: 4px;
+  }
+  .controls {
+    font-size: 12px;
+    line-height: 1.7;
+    color: #aaa;
+    text-align: left;
+  }
+  .controls b { color: #fff; }
+  button {
+    width: 100%;
+    padding: 10px;
+    background: #4a5fd1;
+    border: none;
+    border-radius: 6px;
+    color: white;
+    font-size: 14px;
+    cursor: pointer;
+    margin-top: 6px;
+  }
+  button:hover { background: #5b6fe0; }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.75);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    border-radius: 8px;
+    color: white;
+    text-align: center;
+  }
+  .board-wrap { position: relative; }
+  #overlay h2 { font-size: 24px; margin-bottom: 8px; }
+  .mobile-controls {
+    display: none;
+    grid-template-columns: repeat(3, 50px);
+    grid-template-rows: repeat(2, 50px);
+    gap: 6px;
+    margin-top: 10px;
+    justify-content: center;
+  }
+  .mobile-controls button {
+    margin: 0;
+    font-size: 18px;
+    padding: 0;
+  }
+  @media (max-width: 700px) {
+    .container { flex-direction: column; align-items: center; }
+    .side { flex-direction: row; flex-wrap: wrap; width: 320px; }
+    .panel { flex: 1; min-width: 90px; }
+    .mobile-controls { display: grid; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="board-wrap">
+    <canvas id="board" width="240" height="480"></canvas>
+    <div id="overlay">
+      <h2 id="overlayTitle">일시정지</h2>
+      <div id="overlaySub" style="font-size:13px;color:#aaa;"></div>
+    </div>
+  </div>
+  <div class="side">
+    <div class="panel">
+      <h3>점수</h3>
+      <div class="value" id="score">0</div>
+    </div>
+    <div class="panel">
+      <h3>레벨</h3>
+      <div class="value" id="level">1</div>
+    </div>
+    <div class="panel">
+      <h3>지운 줄</h3>
+      <div class="value" id="lines">0</div>
+    </div>
+    <div class="panel">
+      <h3>다음 블록</h3>
+      <canvas id="nextCanvas" width="100" height="100"></canvas>
+    </div>
+    <div class="panel controls">
+      <b>조작법</b><br>
+      ← → : 이동<br>
+      ↓ : 소프트 드롭<br>
+      ↑ : 회전<br>
+      스페이스 : 하드 드롭<br>
+      P : 일시정지
+    </div>
+    <button id="startBtn">시작 / 재시작</button>
+    <div class="mobile-controls">
+      <button id="mLeft">←</button>
+      <button id="mRotate">↻</button>
+      <button id="mRight">→</button>
+      <div></div>
+      <button id="mDown">↓</button>
+      <button id="mDrop">⤓</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLS = 10, ROWS = 20, BLOCK = 24;
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const nextCanvas = document.getElementById('nextCanvas');
+const nctx = nextCanvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlayTitle');
+const overlaySub = document.getElementById('overlaySub');
+
+const COLORS = {
+  I: '#4dd9ec', O: '#f7d94c', T: '#b57bee',
+  S: '#5ce65c', Z: '#f2555a', J: '#4d7ff2', L: '#f2984d'
+};
+
+const SHAPES = {
+  I: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+  O: [[1,1],[1,1]],
+  T: [[0,1,0],[1,1,1],[0,0,0]],
+  S: [[0,1,1],[1,1,0],[0,0,0]],
+  Z: [[1,1,0],[0,1,1],[0,0,0]],
+  J: [[1,0,0],[1,1,1],[0,0,0]],
+  L: [[0,0,1],[1,1,1],[0,0,0]]
+};
+
+let board, current, next, score, level, lines, dropInterval, dropCounter, lastTime;
+let gameOver, paused, running, animId;
+
+function createBoard() {
+  return Array.from({length: ROWS}, () => Array(COLS).fill(null));
+}
+
+function randomPiece() {
+  const keys = Object.keys(SHAPES);
+  const type = keys[Math.floor(Math.random() * keys.length)];
+  const shape = SHAPES[type].map(row => row.slice());
+  return {
+    type, shape,
+    x: Math.floor(COLS/2) - Math.ceil(shape[0].length/2),
+    y: -1
+  };
+}
+
+function rotate(shape) {
+  const n = shape.length;
+  const res = Array.from({length:n}, () => Array(n).fill(0));
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      res[x][n-1-y] = shape[y][x];
+    }
+  }
+  return res;
+}
+
+function collide(piece, offX, offY, shape) {
+  const s = shape || piece.shape;
+  for (let y = 0; y < s.length; y++) {
+    for (let x = 0; x < s[y].length; x++) {
+      if (!s[y][x]) continue;
+      const nx = piece.x + x + offX;
+      const ny = piece.y + y + offY;
+      if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+      if (ny >= 0 && board[ny][nx]) return true;
+    }
+  }
+  return false;
+}
+
+function merge() {
+  current.shape.forEach((row, y) => {
+    row.forEach((val, x) => {
+      if (val) {
+        const by = current.y + y;
+        const bx = current.x + x;
+        if (by >= 0) board[by][bx] = current.type;
+      }
+    });
+  });
+}
+
+function clearLines() {
+  let cleared = 0;
+  outer: for (let y = ROWS - 1; y >= 0; y--) {
+    for (let x = 0; x < COLS; x++) {
+      if (!board[y][x]) continue outer;
+    }
+    board.splice(y, 1);
+    board.unshift(Array(COLS).fill(null));
+    cleared++;
+    y++;
+  }
+  if (cleared > 0) {
+    const points = [0, 100, 300, 500, 800][cleared] * level;
+    score += points;
+    lines += cleared;
+    level = Math.floor(lines / 10) + 1;
+    dropInterval = Math.max(100, 1000 - (level - 1) * 80);
+    updateStats();
+  }
+}
+
+function updateStats() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('level').textContent = level;
+  document.getElementById('lines').textContent = lines;
+}
+
+function spawn() {
+  current = next;
+  current.y = -1;
+  next = randomPiece();
+  drawNext();
+  if (collide(current, 0, 0)) {
+    endGame();
+  }
+}
+
+function endGame() {
+  gameOver = true;
+  running = false;
+  cancelAnimationFrame(animId);
+  overlayTitle.textContent = '게임 오버';
+  overlaySub.textContent = `최종 점수: ${score}`;
+  overlay.style.display = 'flex';
+}
+
+function hardDrop() {
+  while (!collide(current, 0, 1)) {
+    current.y++;
+    score += 2;
+  }
+  lockPiece();
+}
+
+function lockPiece() {
+  merge();
+  clearLines();
+  spawn();
+  updateStats();
+}
+
+function drawCell(c, x, y, color) {
+  c.fillStyle = color;
+  c.fillRect(x*BLOCK+1, y*BLOCK+1, BLOCK-2, BLOCK-2);
+  c.strokeStyle = 'rgba(255,255,255,0.15)';
+  c.strokeRect(x*BLOCK+1, y*BLOCK+1, BLOCK-2, BLOCK-2);
+}
+
+function draw() {
+  ctx.fillStyle = '#10101c';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  for (let x = 0; x <= COLS; x++) {
+    ctx.beginPath(); ctx.moveTo(x*BLOCK, 0); ctx.lineTo(x*BLOCK, ROWS*BLOCK); ctx.stroke();
+  }
+  for (let y = 0; y <= ROWS; y++) {
+    ctx.beginPath(); ctx.moveTo(0, y*BLOCK); ctx.lineTo(COLS*BLOCK, y*BLOCK); ctx.stroke();
+  }
+
+  // board
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (board[y][x]) drawCell(ctx, x, y, COLORS[board[y][x]]);
+    }
+  }
+
+  // ghost piece
+  if (current) {
+    let ghostY = current.y;
+    while (!collide(current, 0, ghostY - current.y + 1)) ghostY++;
